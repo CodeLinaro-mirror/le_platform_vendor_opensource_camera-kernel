@@ -6318,6 +6318,7 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 	c_ctx->left_hw_idx = CAM_IFE_CSID_HW_NUM_MAX;
 	c_ctx->right_hw_idx = CAM_IFE_CSID_HW_NUM_MAX;
 	c_ctx->pri_rdi_out_res = g_ife_hw_mgr.isp_caps.max_vfe_out_res_type;
+	c_ctx->scratch_buf_info.sfe_scratch_config = NULL;
 
 	acquire_hw_info =
 		(struct cam_isp_acquire_hw_info *) acquire_args->acquire_info;
@@ -6608,6 +6609,7 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 				c_ctx->ctx_index);
 			rc = -ENOMEM;
 			kfree(c_ctx->scratch_buf_info.sfe_scratch_config);
+			c_ctx->scratch_buf_info.sfe_scratch_config = NULL;
 			goto free_cdm_cmd;
 		}
 
