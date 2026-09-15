@@ -21,6 +21,17 @@ static int cam_sensor_fsync_validate_timer(struct cam_sensor_ctrl_t *s_ctrl,
 	uint64_t frame_time_us;
 	int rc;
 
+	/* Decode struct cci_trigger_control_info fields up front to aid
+	 * debugging of the fsync configuration path
+	 */
+	CAM_DBG(CAM_SENSOR,
+		"SYNC_INFO: trigger_cntrl_info: repeat_freq_info{freq_mode=%d number_of_frames=%u} tpoint_info{tpoint_fsync_info=%d tpoint_perframe_info=%d refcount_to_trigger=%u}",
+		freq_info->freq_mode,
+		freq_info->number_of_frames,
+		tpoint_info->tp.tpoint_fsync_info,
+		tpoint_info->tp.tpoint_perframe_info,
+		tpoint_info->refcount_to_trigger);
+
 	if (tpoint_info->tp.tpoint_perframe_info >= CCI_TIMER_PERFRAME_MAX) {
 		CAM_ERR(CAM_SENSOR,
 			"SYNC_INFO: invalid tpoint_perframe_info=%u (max=%d)",
