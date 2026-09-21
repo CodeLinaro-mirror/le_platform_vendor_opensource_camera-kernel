@@ -3295,6 +3295,22 @@ static int cam_ope_packet_generic_blob_handler(void *user_data,
 			return -EINVAL;
 		}
 
+		for (i = 0; i < soc_req_v2->num_paths; i++) {
+			if (soc_req_v2->axi_path_flex[i].path_data_type <
+				CAM_AXI_PATH_DATA_OPE_START_OFFSET ||
+				soc_req_v2->axi_path_flex[i].path_data_type >
+				CAM_AXI_PATH_DATA_OPE_MAX_OFFSET ||
+				(soc_req_v2->axi_path_flex[i].path_data_type -
+				CAM_AXI_PATH_DATA_OPE_START_OFFSET) >=
+				CAM_OPE_MAX_PER_PATH_VOTES) {
+				CAM_ERR(CAM_OPE,
+					"Invalid path_data_type: %u at index %d",
+					soc_req_v2->axi_path_flex[i].path_data_type,
+					i);
+				return -EINVAL;
+			}
+		}
+
 		clk_info = &ctx_data->req_list[index]->clk_info;
 		clk_info_v2 = &ctx_data->req_list[index]->clk_info_v2;
 		clk_info_v2->budget_ns = soc_req_v2->budget_ns;
