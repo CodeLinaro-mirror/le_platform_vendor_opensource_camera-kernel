@@ -11,6 +11,7 @@
 #include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/debugfs.h>
+#include <linux/overflow.h>
 #include <media/cam_defs.h>
 #include <media/cam_cre.h>
 #include <media/cam_cpas.h>
@@ -195,6 +196,11 @@ static int cam_cre_mgr_process_cmd_io_buf_req(struct cam_cre_hw_mgr *hw_mgr,
 				io_buf->direction, io_buf->fence, io_buf->format, alignment);
 
 			for (k = 0; k < io_buf->num_planes; k++) {
+				dma_addr_t plane_offset;
+				uint32_t   plane_stride;
+				uint32_t   slice_height;
+				uint32_t   stride_x_height;
+
 				is_secure = cam_mem_is_secure_buf(
 					io_cfg_ptr[j].mem_handle[k]);
 
@@ -214,17 +220,85 @@ static int cam_cre_mgr_process_cmd_io_buf_req(struct cam_cre_hw_mgr *hw_mgr,
 						rc);
 					return -EINVAL;
 				}
-				iova_addr += io_cfg_ptr[j].offsets[k];
-				plane_info = &io_buf->p_info[k];
+
+				/*
+				 * Validate offsets[k] against the mapped
+				 * buffer length before applying it to iova_addr.
+				 * offsets[k] is a user-supplied uint32_t; without
+				 * this check an attacker can push iova_addr past
+				 * the end of the IOMMU-mapped region.
+				 */
+				if (io_cfg_ptr[j].offsets[k] >= len) {
+					CAM_ERR(CAM_CRE,
+						"i %d j %d k %d: offset %u >= buf len %zu, rejecting",
+						i, j, k,
+						io_cfg_ptr[j].offsets[k], len);
+					cam_cre_free_io_config(cre_request);
+					return -EINVAL;
+				}
+
+				/*
+				 * Detect uint32_t overflow in the
+				 * plane_stride * slice_height product before
+				 * using it as an additional IOVA offset.
+				 * Both fields are user-controlled uint32_t values
+				 * from the packet payload; their product can wrap
+				 * to a small value and bypass the bounds check
+				 * below if not caught here.
+				 */
+				plane_stride  = io_cfg_ptr[j].planes[k].plane_stride;
+				slice_height  = io_cfg_ptr[j].planes[k].slice_height;
+
+				if (check_mul_overflow(plane_stride, slice_height,
+						       &stride_x_height)) {
+					CAM_ERR(CAM_CRE,
+						"i %d j %d k %d: plane_stride*slice_height overflow (stride=%u slice_h=%u), rejecting",
+						i, j, k, plane_stride, slice_height);
+					cam_cre_free_io_config(cre_request);
+					return -EINVAL;
+				}
+
+				/*
+				 * plane_offset = offsets[k] + stride_x_height * k
+				 * Both additions are checked for overflow and then
+				 * validated against the mapped buffer length so
+				 * that the final IOVA stays within bounds.
+				 */
+				if (check_mul_overflow((uint32_t)k, stride_x_height,
+						       &stride_x_height)) {
+					CAM_ERR(CAM_CRE,
+						"i %d j %d k %d: stride_x_height*k overflow, rejecting",
+						i, j, k);
+					cam_cre_free_io_config(cre_request);
+					return -EINVAL;
+				}
+
+				if (check_add_overflow((dma_addr_t)io_cfg_ptr[j].offsets[k],
+						       (dma_addr_t)stride_x_height,
+						       &plane_offset)) {
+					CAM_ERR(CAM_CRE,
+						"i %d j %d k %d: plane offset addition overflow, rejecting",
+						i, j, k);
+					cam_cre_free_io_config(cre_request);
+					return -EINVAL;
+				}
+
+				if (plane_offset >= (dma_addr_t)len) {
+					CAM_ERR(CAM_CRE,
+						"i %d j %d k %d: plane offset 0x%llx >= buf len %zu, rejecting",
+						i, j, k,
+						(unsigned long long)plane_offset, len);
+					cam_cre_free_io_config(cre_request);
+					return -EINVAL;
+				}
+
+				iova_addr   += io_cfg_ptr[j].offsets[k];
+				plane_info   = &io_buf->p_info[k];
 
 				plane_info->offset = io_cfg_ptr[j].offsets[k];
 				plane_info->format = acq_io_buf->format;
-				plane_info->iova_addr = iova_addr +
-					((io_cfg_ptr[j].planes[k].plane_stride *
-					  io_cfg_ptr[j].planes[k].slice_height) * k);
-
-				plane_info->stride    =
-					io_cfg_ptr[j].planes[k].plane_stride;
+				plane_info->iova_addr = iova_addr + stride_x_height;
+				plane_info->stride    = plane_stride;
 
 				/* Width for WE has to be updated in number of pixels */
 				if (acq_io_buf->direction == CAM_BUF_OUTPUT) {
