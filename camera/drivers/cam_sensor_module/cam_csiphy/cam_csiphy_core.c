@@ -605,28 +605,52 @@ static void cam_csiphy_reset_phyconfig_param(struct csiphy_device *csiphy_dev,
 	csiphy_dev->csiphy_info[index].is_drv_config_en = false;
 }
 
-static inline void cam_csiphy_apply_onthego_reg_values(void __iomem *csiphybase, uint8_t csiphy_idx)
+static inline void cam_csiphy_apply_onthego_reg_values(
+	void __iomem *csiphybase, resource_size_t reg_size, uint8_t csiphy_idx)
 {
-	int                                                      i;
+	int      i;
+	uint32_t offset, delay;
+
+	if (csiphy_idx >= MAX_CSIPHY) {
+		CAM_ERR(CAM_CSIPHY, "Invalid PHY index: %u", csiphy_idx);
+		return;
+	}
+
+	if (!csiphybase)
+		return;
 
 	CAM_DBG(CAM_CSIPHY, "csiphy: %d, onthego_reg_count: %d",
 		csiphy_idx,
 		csiphy_onthego_reg_count[csiphy_idx]);
 
-	for (i = 0; i < csiphy_onthego_reg_count[csiphy_idx]; i += 3) {
-		cam_io_w_mb(csiphy_onthego_regvals[csiphy_idx][i+1],
-			csiphybase + csiphy_onthego_regvals[csiphy_idx][i]);
+	for (i = 0; i + 2 < csiphy_onthego_reg_count[csiphy_idx]; i += 3) {
+		offset = csiphy_onthego_regvals[csiphy_idx][i];
+		delay = csiphy_onthego_regvals[csiphy_idx][i + 2];
 
-		if (csiphy_onthego_regvals[csiphy_idx][i+2])
-			usleep_range(csiphy_onthego_regvals[csiphy_idx][i+2],
-				csiphy_onthego_regvals[csiphy_idx][i+2] + 5);
+		if (!IS_ALIGNED(offset, 4)) {
+			CAM_ERR(CAM_CSIPHY,
+				"PHY:%d Invalid onthego offset: 0x%x, not 4-byte aligned [SKIPPED]",
+				csiphy_idx, offset);
+			continue;
+		}
+
+		if ((resource_size_t)offset >= reg_size) {
+			CAM_ERR(CAM_CSIPHY,
+				"PHY:%d Invalid onthego offset: 0x%x, out of range [SKIPPED]",
+				csiphy_idx, offset);
+			continue;
+		}
+
+		cam_io_w_mb(csiphy_onthego_regvals[csiphy_idx][i+1],
+			csiphybase + offset);
+
+		if (delay)
+			usleep_range(delay, delay + 5);
 
 		CAM_INFO(CAM_CSIPHY, "Offset: 0x%x, Val: 0x%x Delay(us): %u",
-			csiphy_onthego_regvals[csiphy_idx][i],
-			cam_io_r_mb(csiphybase + csiphy_onthego_regvals[csiphy_idx][i]),
-			csiphy_onthego_regvals[csiphy_idx][i+2]);
+			offset,
+			cam_io_r_mb(csiphybase + offset), delay);
 	}
-
 }
 
 static inline int cam_csiphy_release_from_reset_state(struct csiphy_device *csiphy_dev,
@@ -3553,7 +3577,8 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		}
 
 		if (csiphy_onthego_reg_count[soc_info->index])
-			cam_csiphy_apply_onthego_reg_values(csiphybase, soc_info->index);
+			cam_csiphy_apply_onthego_reg_values(csiphybase,
+				soc_info->reg_map[0].size, soc_info->index);
 
 		cam_csiphy_release_from_reset_state(csiphy_dev, csiphybase, offset);
 
