@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/slab.h>
@@ -3677,6 +3677,7 @@ static int cam_tfe_mgr_start_hw(void *hw_mgr_priv, void *start_hw_args)
 	bool                              res_rdi_context_set = false;
 	uint32_t                          primary_rdi_in_res;
 	uint32_t                          primary_rdi_out_res;
+	uint64_t                          csid_debug;
 	bool                              hw_id[CAM_TFE_HW_NUM_MAX] = {0};
 
 	primary_rdi_in_res = CAM_ISP_HW_TFE_IN_MAX;
@@ -3710,6 +3711,10 @@ static int cam_tfe_mgr_start_hw(void *hw_mgr_priv, void *start_hw_args)
 	if (ctx->init_done && start_isp->start_only)
 		goto start_only;
 
+	csid_debug = g_tfe_hw_mgr.debug_cfg.csid_debug;
+	if (g_tfe_hw_mgr.debug_cfg.enable_cdr_sweep_debug)
+		csid_debug |= CAM_TFE_CSID_DEBUG_ENABLE_CDR_SWEEP;
+
 	list_for_each_entry(hw_mgr_res, &ctx->res_list_tfe_csid, list) {
 		for (i = 0; i < CAM_ISP_HW_SPLIT_MAX; i++) {
 			if (!hw_mgr_res->hw_res[i])
@@ -3722,8 +3727,7 @@ static int cam_tfe_mgr_start_hw(void *hw_mgr_priv, void *start_hw_args)
 			rc = hw_intf->hw_ops.process_cmd(
 				hw_intf->hw_priv,
 				CAM_TFE_CSID_SET_CSID_DEBUG,
-				&g_tfe_hw_mgr.debug_cfg.csid_debug,
-				sizeof(g_tfe_hw_mgr.debug_cfg.csid_debug));
+				&csid_debug, sizeof(csid_debug));
 			hw_id[hw_intf->hw_idx] = true;
 		}
 	}
@@ -7237,6 +7241,9 @@ static int cam_tfe_hw_mgr_debug_register(void)
 		&g_tfe_hw_mgr.debug_cfg.per_req_reg_dump);
 	debugfs_create_bool("enable_cdm_cmd_check", 0644, g_tfe_hw_mgr.debug_cfg.dentry,
 		&g_tfe_hw_mgr.debug_cfg.enable_cdm_cmd_check);
+	debugfs_create_bool("enable_cdr_sweep_debug", 0644,
+		g_tfe_hw_mgr.debug_cfg.dentry,
+		&g_tfe_hw_mgr.debug_cfg.enable_cdr_sweep_debug);
 	if (IS_ERR(dbgfileptr)) {
 		if (PTR_ERR(dbgfileptr) == -ENODEV)
 			CAM_WARN(CAM_ISP, "DebugFS not enabled in kernel!");

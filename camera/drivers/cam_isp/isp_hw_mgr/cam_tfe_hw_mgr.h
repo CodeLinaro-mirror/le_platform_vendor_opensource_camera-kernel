@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_TFE_HW_MGR_H_
@@ -32,6 +32,7 @@
  * @enable_reg_dump:           enable reg dump on error;
  * @per_req_reg_dump:          Enable per request reg dump
  * @enable_cdm_cmd_check:      Enable invalid command check in cmd_buf
+ * @enable_cdr_sweep_debug:    Relay CSID CSI2 RX status to CSIPHY for CDR sweep
  */
 struct cam_tfe_hw_mgr_debug {
 	struct dentry  *dentry;
@@ -42,6 +43,7 @@ struct cam_tfe_hw_mgr_debug {
 	uint32_t       enable_reg_dump;
 	uint32_t       per_req_reg_dump;
 	bool           enable_cdm_cmd_check;
+	bool           enable_cdr_sweep_debug;
 };
 
 /**
