@@ -465,6 +465,10 @@ static void cam_ope_dump_dmi(struct cam_ope_hang_dump *dump, uint32_t addr,
 		}
 	}
 	if (memhdl && iova) {
+		if (dump->num_bufs >= (OPE_MAX_BATCH_SIZE * OPE_MAX_CMD_BUFS)) {
+			CAM_ERR(CAM_OPE, "Invalid num_bufs entries");
+			goto end;
+		}
 		dump->entries[dump->num_bufs].memhdl = memhdl;
 		dump->entries[dump->num_bufs].iova = iova;
 		dump->entries[dump->num_bufs].offset = addr - iova;
@@ -592,6 +596,14 @@ static int cam_ope_mgr_dump_frame_set(uint32_t *frame_process_addr,
 				CAM_ERR(CAM_OPE, "get io buf fail 0x%x",
 					io_buf->mem_handle[0]);
 				return rc;
+			}
+			if (dump->num_bufs >= (OPE_MAX_BATCH_SIZE * OPE_MAX_CMD_BUFS)) {
+				CAM_ERR(CAM_OPE, "Invalid num_bufs entries");
+				return -EINVAL;
+			}
+			if (io_buf->plane_offset[0] > size) {
+				CAM_ERR(CAM_OPE, "Invalid plane offset");
+				return -EINVAL;
 			}
 			buf_entry = &dump->entries[dump->num_bufs];
 			buf_entry->memhdl = io_buf->mem_handle[0];
