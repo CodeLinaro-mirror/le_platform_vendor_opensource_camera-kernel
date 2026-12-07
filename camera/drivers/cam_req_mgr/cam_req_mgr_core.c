@@ -851,10 +851,17 @@ static void __cam_req_mgr_disconnect_req_on_sync_link(
 	struct cam_req_mgr_slot      *sync_slot;
 	struct cam_req_mgr_req_queue *sync_in_q;
 	struct cam_req_mgr_core_link *sync_link;
+	struct cam_req_mgr_core_session *session;
+
+	session = (struct cam_req_mgr_core_session *)link->parent;
+	if (!session)
+		return;
+
+	mutex_lock(&session->lock);
 
 	for (i = 0; i < slot->num_sync_links; i++) {
 		sync_link = cam_get_link_priv(slot->sync_link_hdls[i]);
-		if (!sync_link)
+		if (!sync_link || !sync_link->req.in_q)
 			continue;
 
 		sync_in_q = sync_link->req.in_q;
@@ -877,6 +884,8 @@ static void __cam_req_mgr_disconnect_req_on_sync_link(
 			}
 		}
 	}
+
+	mutex_unlock(&session->lock);
 }
 
 /**
@@ -4879,7 +4888,9 @@ int cam_req_mgr_destroy_session(
 			link->is_shutdown = is_shutdown;
 			__cam_req_mgr_unlink(cam_session, link);
 			__cam_req_mgr_free_link(link);
+			cam_session->links[i] = NULL;
 		}
+		cam_session->num_links = 0;
 	}
 	list_del(&cam_session->entry);
 	mutex_unlock(&cam_session->lock);

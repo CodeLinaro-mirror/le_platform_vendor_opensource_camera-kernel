@@ -508,14 +508,20 @@ int cam_dma_fence_internal_signal(
 	spin_lock_bh(&g_cam_dma_fence_dev->row_spinlocks[dma_fence_row_idx]);
 	row = &g_cam_dma_fence_dev->rows[dma_fence_row_idx];
 
-	/* Ensures sync obj cb is not invoked */
-	row->sync_signal_dma = true;
 	dma_fence = row->fence;
 
 	if (IS_ERR_OR_NULL(dma_fence)) {
 		CAM_ERR(CAM_DMA_FENCE, "DMA fence in row: %d is invalid",
 			dma_fence_row_idx);
 		rc = -EINVAL;
+		goto monitor_dump;
+	}
+
+	if (row->fd != signal_dma_fence->dma_fence_fd) {
+		CAM_WARN(CAM_DMA_FENCE,
+			"Stale dma fence signal for fd: %d row: %d current fd: %d",
+			signal_dma_fence->dma_fence_fd, dma_fence_row_idx, row->fd);
+		rc = 0;
 		goto monitor_dump;
 	}
 
@@ -526,6 +532,9 @@ int cam_dma_fence_internal_signal(
 		rc = 0;
 		goto monitor_dump;
 	}
+
+	/* Ensures sync obj cb is not invoked */
+	row->sync_signal_dma = true;
 
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &cam_sync_monitor_mask))
 		cam_generic_fence_update_monitor_array(dma_fence_row_idx,
