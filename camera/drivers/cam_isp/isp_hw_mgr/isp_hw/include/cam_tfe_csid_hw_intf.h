@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_TFE_CSID_HW_INTF_H_
@@ -14,6 +14,13 @@
 /* MAX TFE CSID instance */
 #define CAM_TFE_CSID_HW_NUM_MAX                        4
 #define CAM_TFE_CSID_RDI_MAX                           3
+
+/*
+ * csid_debug bit set by the TFE hw manager when enable_cdr_sweep_debug is
+ * on: the CSID relays its CSI2 RX status and counters to CSIPHY for the
+ * csiphy_qmargin read-out.
+ */
+#define CAM_TFE_CSID_DEBUG_ENABLE_CDR_SWEEP            BIT(10)
 
 /**
  * enum cam_tfe_pix_path_res_id - Specify the csid patch

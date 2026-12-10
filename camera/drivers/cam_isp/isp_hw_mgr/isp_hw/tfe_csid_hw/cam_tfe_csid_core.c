@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/iopoll.h>
@@ -2588,6 +2588,52 @@ static int cam_tfe_csid_print_hbi_vbi(
 	return 0;
 }
 
+/*
+ * Relay the CSI2 RX status and counters to CSIPHY for the csiphy_qmargin
+ * read-out (CDR sweep). csi2_rx_val is the RX IRQ status of a fatal error,
+ * or 0 on stop, where the live RX IRQ status register is read instead.
+ */
+static void cam_tfe_csid_send_cdr_sweep_csi2_rx_vals(
+	struct cam_tfe_csid_hw *csid_hw, uint32_t csi2_rx_val)
+{
+	const struct cam_tfe_csid_csi2_rx_reg_offset *csi2_reg;
+	struct cam_subdev_msg_cdr_sweep_info          csid_cdr_sweep_info = {0};
+	void __iomem                                 *mem_base;
+
+	if (!(csid_hw->csid_debug & CAM_TFE_CSID_DEBUG_ENABLE_CDR_SWEEP))
+		return;
+
+	/* phy_sel starts from 1 for a real PHY, TPG inputs have no CSIPHY */
+	if (!csid_hw->csi2_rx_cfg.phy_sel ||
+		(csid_hw->in_res_id >= CAM_ISP_TFE_IN_RES_CPHY_TPG_0 &&
+		csid_hw->in_res_id <= CAM_ISP_TFE_IN_RES_CPHY_TPG_2))
+		return;
+
+	csi2_reg = csid_hw->csid_info->csid_reg->csi2_reg;
+	mem_base = csid_hw->hw_info->soc_info.reg_map[0].mem_base;
+
+	csid_cdr_sweep_info.phy_idx = csid_hw->csi2_rx_cfg.phy_sel - 1;
+	csid_cdr_sweep_info.csi2_rx_total_crc_err = cam_io_r_mb(mem_base +
+		csi2_reg->csid_csi2_rx_total_crc_err_addr);
+	csid_cdr_sweep_info.csi2_rx_total_pkts_rcvd = cam_io_r_mb(mem_base +
+		csi2_reg->csid_csi2_rx_total_pkts_rcvd_addr);
+	csid_cdr_sweep_info.csi2_rx_status = csi2_rx_val ? csi2_rx_val :
+		cam_io_r_mb(mem_base + csi2_reg->csid_csi2_rx_irq_status_addr);
+	csid_cdr_sweep_info.lane_cfg = csid_hw->csi2_rx_cfg.lane_cfg;
+	csid_cdr_sweep_info.epd_enabled = csid_hw->csi2_rx_cfg.epd_supported;
+	csid_cdr_sweep_info.csi2_err_seen = (csi2_rx_val != 0);
+
+	CAM_DBG(CAM_ISP, "CSID:%d PHY:%u CDR sweep rx: 0x%x crc: 0x%x pkts: 0x%x err: %d",
+		csid_hw->hw_intf->hw_idx, csid_cdr_sweep_info.phy_idx,
+		csid_cdr_sweep_info.csi2_rx_status,
+		csid_cdr_sweep_info.csi2_rx_total_crc_err,
+		csid_cdr_sweep_info.csi2_rx_total_pkts_rcvd,
+		csid_cdr_sweep_info.csi2_err_seen);
+
+	cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE,
+		CAM_SUBDEV_MESSAGE_CDR_SWEEP, (void *)&csid_cdr_sweep_info);
+}
+
 static int cam_tfe_csid_set_csid_debug(struct cam_tfe_csid_hw   *csid_hw,
 	void *cmd_args)
 {
@@ -3088,6 +3134,9 @@ static int cam_tfe_csid_stop(void *hw_priv,
 	CAM_DBG(CAM_ISP, "CSID:%d num_res %d csid_with_ppp_en:%d",
 		csid_hw->hw_intf->hw_idx, csid_stop->num_res,
 		csid_with_ppp_en);
+
+	/* Report the CSI2 RX status of the stream being stopped to CSIPHY */
+	cam_tfe_csid_send_cdr_sweep_csi2_rx_vals(csid_hw, 0);
 
 	/* Stop the resource first */
 	for (i = 0; i < csid_stop->num_res; i++) {
@@ -3791,6 +3840,8 @@ static int cam_tfe_csid_evt_bottom_half_handler(
 			cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE,
 				CAM_SUBDEV_MESSAGE_REG_DUMP, (void *)&data_idx);
 		}
+		cam_tfe_csid_send_cdr_sweep_csi2_rx_vals(csid_hw,
+			evt_payload->irq_status[TFE_CSID_IRQ_REG_RX]);
 		csid_hw->fatal_err_detected = true;
 		break;
 	case CAM_ISP_HW_ERROR_CSID_OUTPUT_FIFO_OVERFLOW:
