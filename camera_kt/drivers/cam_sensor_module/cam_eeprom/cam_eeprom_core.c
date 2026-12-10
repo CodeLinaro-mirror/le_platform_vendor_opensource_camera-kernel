@@ -592,27 +592,33 @@ static int32_t cam_eeprom_handle_continuous_write(
 	struct cam_cmd_i2c_continuous_wr *cam_cmd_i2c_continuous_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
-	struct list_head **list)
+	struct list_head **list,
+	size_t remain_buf_len)
 {
 	struct i2c_settings_list *i2c_list;
 	int32_t rc = 0, cnt = 0;
+	uint32_t count = cam_cmd_i2c_continuous_wr->header.count;
+	size_t total_len;
 
+	CAM_DBG(CAM_EEPROM, "Total Size: %d", count);
 
-	CAM_DBG(CAM_EEPROM, "Total Size: %d",
-		cam_cmd_i2c_continuous_wr->header.count);
+	total_len = sizeof(struct i2c_rdwr_header) +
+		sizeof(cam_cmd_i2c_continuous_wr->reg_addr) +
+		(size_t)count * sizeof(struct cam_cmd_read);
 
-	i2c_list = cam_eeprom_get_i2c_ptr(i2c_reg_settings,
-		cam_cmd_i2c_continuous_wr->header.count);
-	if (i2c_list == NULL ||
-		i2c_list->seq_settings.reg_data == NULL) {
+	if (count == 0 || total_len > remain_buf_len) {
+		CAM_ERR(CAM_EEPROM,
+			"Invalid payload count %u (remain_buf_len %lu)",
+			count, (unsigned long)remain_buf_len);
+		return -EINVAL;
+	}
+	*cmd_length_in_bytes = (uint32_t)total_len;
+
+	i2c_list = cam_eeprom_get_i2c_ptr(i2c_reg_settings, count);
+	if (i2c_list == NULL) {
 		CAM_ERR(CAM_SENSOR, "Failed in allocating i2c_list");
 		return -ENOMEM;
 	}
-
-	*cmd_length_in_bytes = (sizeof(struct i2c_rdwr_header) +
-		sizeof(cam_cmd_i2c_continuous_wr->reg_addr) +
-		sizeof(struct cam_cmd_read) *
-		(cam_cmd_i2c_continuous_wr->header.count));
 	if (cam_cmd_i2c_continuous_wr->header.op_code ==
 		CAMERA_SENSOR_I2C_OP_CONT_WR_BRST)
 		i2c_list->op_code = CAM_SENSOR_I2C_WRITE_BURST;
@@ -850,7 +856,8 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 					e_ctrl,
 					cam_cmd_i2c_continuous_wr,
 					&(e_ctrl->wr_settings),
-					&cmd_length_in_bytes, &off, &list);
+					&cmd_length_in_bytes, &off, &list,
+					(remain_len - processed_cmd_buf_in_bytes));
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
 					"Failed in continuous write %d", rc);
@@ -901,7 +908,7 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 					"Invalid Cmd_type rxed: %d\n",
 					cmm_hdr->cmd_type);
 				rc = -EINVAL;
-				break;
+				goto end;
 			}
 		}
 		cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
